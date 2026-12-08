@@ -26,7 +26,7 @@ Retrieval and answer numbers come from the holdout half of 50 labeled queries, w
 | Memory | 25 of 25 scenarios pass, with zero wrong saves, stale reuse, leftovers after deletion or cross-workspace leaks |
 | Isolation | 0 results leaked across workspaces in any strategy |
 
-Full reports: [retrieval](reports/retrieval-comparison.md), [answers](reports/answer-eval.md), [memory](reports/memory-eval.md). Architecture, data model and threat model: [architecture.md](architecture.md).
+Full reports: [retrieval](reports/retrieval-comparison.md), [answers](reports/answer-eval.md), [memory](reports/memory-eval.md). Architecture, data model and threat model: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Current status and next tasks: [docs/STATUS.md](docs/STATUS.md), [docs/TASKS.md](docs/TASKS.md).
 
 ## Python and model choice
 
@@ -58,19 +58,21 @@ cp .env.example .env && set -a && source .env && set +a
 
 This step is optional. The defaults already point at `dbname=genesis_engine`, schema `genesis`.
 
-Run the tests. They create and drop the schemas `genesis_test` and `genesis_test_migrations`:
+Run the tests in this checkout's own database. Each git worktree gets a separate `genesis_wt_*` database, and the tests refuse to run in the shared `genesis_engine` database:
 
 ```bash
-.venv/bin/pytest -v
+scripts/wt-db.sh verify
 ```
 
-Run the evaluation. It rebuilds schema `genesis_eval`, seeds and embeds the fixtures, tunes on the tune split, and writes `reports/retrieval-comparison.{md,json}`:
+This creates the worktree database if needed, checks the migrations up, down and up, and runs the full suite. `scripts/wt-db.sh test <pytest args>` runs pytest only. Details: [docs/TESTING.md](docs/TESTING.md).
+
+Run the evaluation. It rebuilds schema `genesis_eval` in the worktree database, seeds and embeds the fixtures, tunes on the tune split, and writes the retrieval, answer and memory reports to `reports/`:
 
 ```bash
-.venv/bin/python -m genesis eval
+source scripts/wt-env.sh && "$GENESIS_PYTHON" -m genesis eval
 ```
 
-To try the CLI by hand, first create the schema and the demo world. That gives alice (owner of both workspaces), bob (business viewer) and carol (no access):
+To try the CLI by hand, point the shell at the worktree database (`source scripts/wt-env.sh`), then create the schema and the demo world. That gives alice (owner of both workspaces), bob (business viewer) and carol (no access):
 
 ```bash
 .venv/bin/python -m genesis seed-demo
@@ -81,6 +83,12 @@ To try the CLI by hand, first create the schema and the demo world. That gives a
 ```
 
 `hybrid` is the default strategy. Add `--strategy lexical` or `--strategy vector` to compare, and `--min-similarity 0.77` to abstain on weak matches.
+
+```bash
+.venv/bin/python -m genesis answer --as alice --workspace alice-personal "커피 내릴 때 물 온도는?"
+```
+
+This prints claims with their cited spans, or an abstain reason. Add `--json` for the full result.
 
 ```bash
 .venv/bin/python -m genesis search --as bob --workspace alice-personal "러닝"
@@ -137,8 +145,11 @@ What this shows:
 
 ## Next steps
 
-1. A harder evaluation: queries written without looking at the fixtures, chunk-level labels and a larger corpus, then RRF re-tested against vector-only, a reranker and bge-m3.
-2. Real authentication with a non-superuser role and row-level security.
+The prioritized task list, with prerequisites and done criteria, is in [docs/TASKS.md](docs/TASKS.md). Next up: a memory CLI, evaluation regression checks in CI, and Markdown export.
+
+## Working on this repository
+
+Agents and contributors start at [docs/HANDOFF.md](docs/HANDOFF.md). The rules shared by Codex, Orca, Claude Code and Gemini are in [AGENTS.md](AGENTS.md); `CLAUDE.md` and `GEMINI.md` import it.
 
 ## Layout
 
@@ -148,5 +159,7 @@ migrations/      0001_init to 0004_memory (.up/.down.sql)
 fixtures/        personal/ (12) and business/ (13) invented Markdown notes
 eval/            queries.v1.jsonl (50 labeled queries, `split` = tune | holdout)
 reports/         retrieval, answer and memory evaluation reports
-tests/           86 pytest tests, 2 of which need the downloaded model (isolated schema)
+tests/           86 pytest tests, 2 of which need the downloaded model (per-worktree database)
+scripts/         wt-env.sh / wt-db.sh: per-worktree database, model cache and python
+docs/            PRD, ARCHITECTURE, ROADMAP, STATUS, TASKS, DECISIONS, TESTING, SECURITY, HANDOFF
 ```

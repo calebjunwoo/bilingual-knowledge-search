@@ -1,0 +1,67 @@
+# Testing
+
+## Quick reference
+
+```bash
+source scripts/wt-env.sh            # this worktree's DB, model cache, python
+scripts/wt-db.sh verify             # migrations up/down/up + full pytest (the done check)
+scripts/wt-db.sh test -k memory -q  # any pytest arguments
+scripts/wt-db.sh test -m "not model"   # what CI runs (no model needed)
+"$GENESIS_PYTHON" -m genesis eval   # rebuild genesis_eval in this DB and rewrite reports/
+scripts/wt-db.sh status             # DB name, schemas, applied migrations
+scripts/wt-db.sh drop               # remove this worktree's DB
+```
+
+## Database isolation
+
+| where | database | schemas |
+|---|---|---|
+| each git worktree (local) | `genesis_wt_<dir>_<6-char hash of the path>` | `genesis` (CLI), `genesis_test`, `genesis_test_migrations`, `genesis_eval`, `genesis_verify` (temporary) |
+| CI | throwaway `genesis_engine` in a `pgvector/pgvector:pg17` service container | same names |
+| shared local database `genesis_engine` | never used by tests | — |
+
+* `scripts/wt-env.sh` derives the database name from the worktree path, so two worktrees
+  never share a database and the same worktree always gets the same one.
+* `scripts/wt-db.sh` only creates or drops databases named `genesis_wt_*`.
+* `tests/conftest.py` stops the run with a usage error if the target database is
+  `genesis_engine`, unless `CI=true` (GitHub Actions) or `GENESIS_ALLOW_SHARED_DB=1`.
+* Inside one database, tests drop and rebuild `genesis_test` and `genesis_test_migrations`
+  (`GENESIS_TEST_SCHEMA` renames both), and `eval` drops and rebuilds `genesis_eval`.
+  So: one test run and one eval at a time **per worktree**; any number of worktrees in parallel.
+
+## Test suites
+
+| file | covers |
+|---|---|
+| `tests/test_acl.py` | roles, cross-workspace refusal (also when the Python pre-check is bypassed), revoked membership, viewer cannot write |
+| `tests/test_import.py` | dedupe (3 imports, CRLF/BOM copies, whole corpus), new versions, citation offsets, secret and file-type rejection |
+| `tests/test_textproc.py` | normalization (line endings, BOM, NFC/NFD Hangul), frontmatter, chunk slices, Hangul particles, secret detection |
+| `tests/test_deletion.py` | immediate disappearance, job purge, idempotent request, re-import after deletion |
+| `tests/test_vector.py` | vector / hybrid ACL, deletion of embeddings, RRF, snapshots; 1 real-model test |
+| `tests/test_answer.py` | 4 abstain reasons, verifier checks, injection handling, logs without text; 1 real-model test |
+| `tests/test_memory.py` | 25 memory scenarios + "0 violations" |
+| `tests/test_migrations_and_eval.py` | migration round trip, lexical eval floor, log hashing |
+
+Real-model tests (`@pytest.mark.model`) need the downloaded model
+(`python -m genesis download-model`, ≈1.1 GB, one time) and are skipped when it is missing.
+CI deselects them.
+
+## Migrations
+
+* Plain SQL in `migrations/NNNN_name.up.sql` / `.down.sql`, applied in order and recorded in
+  `<schema>.schema_migrations`. `migrate --down` rolls back **every** applied migration.
+* A new migration needs: a `down` that removes everything the `up` created, the expected list
+  in `tests/test_migrations_and_eval.py`, new tables added to `TABLES` in `tests/conftest.py`,
+  and `scripts/wt-db.sh verify` passing.
+
+## Evaluation
+
+* `eval/queries.v1.jsonl`: 50 labeled queries, fixed `split` (25 tune / 25 holdout).
+* Tune only on `tune`; report `holdout`. Commit `reports/` only when metrics change and say why.
+* Latency numbers vary run to run; they are not a regression signal at this corpus size.
+
+## CI
+
+`.github/workflows/ci.yml`: PostgreSQL 17 + pgvector service, Python 3.13, installs only
+`psycopg` and `pytest`, creates the `vector` extension, runs `migrate`, `migrate --down`,
+`migrate`, then `pytest -v -m "not model"`.

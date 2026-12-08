@@ -1,7 +1,7 @@
 [project]
 name = "genesis-engine"
-version = "0.2.0"
-description = "PROJECT GENESIS Intelligence Engine — workspace-isolated lexical + vector + hybrid retrieval"
+version = "0.3.0"
+description = "GENESIS — workspace-isolated Korean/English retrieval, grounded answers with citation verification, and approved memory"
 requires-python = ">=3.12"
 dependencies = ["psycopg>=3.2", "sentence-transformers>=6.3", "torch>=2.15"]
 

@@ -10,13 +10,11 @@ import os
 
 import pytest
 from psycopg import sql
-from psycopg.conninfo import conninfo_to_dict
 
 from genesis import db, demo
 from genesis.embeddings import HashEmbedder
 
 TEST_SCHEMA = os.environ.get("GENESIS_TEST_SCHEMA", "genesis_test")
-SHARED_DB = "genesis_engine"  # the long-lived local database; tests never run there by default
 
 
 def pytest_configure(config):
@@ -25,12 +23,12 @@ def pytest_configure(config):
     Locally, use `scripts/wt-db.sh test`, which points each git worktree at its own
     `genesis_wt_*` database. CI (env CI=true) runs in a throwaway service container.
     """
-    dbname = conninfo_to_dict(db.database_url()).get("dbname")
-    allowed = os.environ.get("CI") == "true" or os.environ.get("GENESIS_ALLOW_SHARED_DB") == "1"
-    if dbname == SHARED_DB and not allowed:
+    if db.targets_shared_db():
         raise pytest.UsageError(
-            f"tests would run in the shared database '{SHARED_DB}'. "
+            f"tests would run in the shared database '{db.SHARED_DB}'. "
             "Run `scripts/wt-db.sh test` (per-worktree DB) or set GENESIS_ALLOW_SHARED_DB=1.")
+
+
 TABLES = ["memory_sources", "memory_versions", "memory_items", "answer_citations", "answer_runs", "evaluations", "retrieval_snapshots", "chunk_embeddings", "retrieval_runs", "deletion_jobs", "import_logs", "chunks",
           "document_versions", "documents", "sources", "workspace_memberships",
           "workspaces", "principals"]

@@ -85,6 +85,13 @@ def main(argv: list[str] | None = None) -> int:
         print(embeddings.download_model())
         return 0
 
+    destructive = args.cmd == "eval" or (args.cmd == "migrate" and args.down)
+    if destructive and db.targets_shared_db():
+        print(f"refusing to run '{args.cmd}{' --down' if args.cmd == 'migrate' else ''}' in the shared "
+              f"database '{db.SHARED_DB}': run `source scripts/wt-env.sh` first "
+              "(or set GENESIS_ALLOW_SHARED_DB=1)", file=sys.stderr)
+        return 2
+
     if args.cmd == "eval":
         emb = None if args.lexical_only else _embedder_or_none(required=True)
         conn = db.connect(args.eval_schema)

@@ -7,6 +7,7 @@ from pathlib import Path
 
 import psycopg
 from psycopg import sql
+from psycopg.conninfo import conninfo_to_dict
 from psycopg.rows import dict_row
 
 MIGRATIONS_DIR = Path(__file__).resolve().parent.parent / "migrations"
@@ -15,6 +16,18 @@ _SCHEMA_RE = re.compile(r"^[a-z_][a-z0-9_]*$")
 
 def database_url() -> str:
     return os.environ.get("GENESIS_DATABASE_URL", "dbname=genesis_engine")
+
+
+# The long-lived local database. Tests and destructive CLI commands (eval, migrate --down)
+# refuse it unless CI=true or GENESIS_ALLOW_SHARED_DB=1; use scripts/wt-db.sh instead.
+SHARED_DB = "genesis_engine"
+
+
+def targets_shared_db(url: str | None = None) -> bool:
+    """True when the connection would land in the shared database and that is not allowed."""
+    dbname = conninfo_to_dict(url or database_url()).get("dbname")
+    allowed = os.environ.get("CI") == "true" or os.environ.get("GENESIS_ALLOW_SHARED_DB") == "1"
+    return dbname == SHARED_DB and not allowed
 
 
 def schema_name() -> str:

@@ -159,7 +159,7 @@ migrations/      0001_init to 0004_memory (.up/.down.sql)
 fixtures/        personal/ (12) and business/ (13) invented Markdown notes
 eval/            queries.v1.jsonl (50 labeled queries, `split` = tune | holdout)
 reports/         retrieval, answer and memory evaluation reports
-tests/           86 pytest tests, 2 of which need the downloaded model (per-worktree database)
+tests/           94 pytest tests, 2 of which need the downloaded model (per-worktree database)
 scripts/         wt-env.sh / wt-db.sh: per-worktree database, model cache and python
 docs/            PRD, ARCHITECTURE, ROADMAP, STATUS, TASKS, DECISIONS, TESTING, SECURITY, HANDOFF
 ```

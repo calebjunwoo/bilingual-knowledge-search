@@ -25,7 +25,7 @@ _gen_hash="$(printf '%s' "$_gen_root" | shasum | cut -c1-6)"
 export GENESIS_WORKTREE_ROOT="$_gen_root"
 export GENESIS_WORKTREE_DB="genesis_wt_${_gen_name}_${_gen_hash}"
 export GENESIS_DATABASE_URL="dbname=${GENESIS_WORKTREE_DB}"
-export GENESIS_SCHEMA="${GENESIS_SCHEMA_OVERRIDE:-genesis}"
+export GENESIS_SCHEMA="genesis"
 export GENESIS_TEST_SCHEMA="genesis_test"
 
 # Reuse the main checkout's downloaded model (read-only) when this worktree has none.

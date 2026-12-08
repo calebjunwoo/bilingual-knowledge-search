@@ -25,6 +25,8 @@ scripts/wt-db.sh drop               # remove this worktree's DB
 * `scripts/wt-db.sh` only creates or drops databases named `genesis_wt_*`.
 * `tests/conftest.py` stops the run with a usage error if the target database is
   `genesis_engine`, unless `CI=true` (GitHub Actions) or `GENESIS_ALLOW_SHARED_DB=1`.
+  The destructive CLI commands `eval` and `migrate --down` refuse it the same way
+  (`genesis.db.targets_shared_db`, tested in `tests/test_guards.py`).
 * Inside one database, tests drop and rebuild `genesis_test` and `genesis_test_migrations`
   (`GENESIS_TEST_SCHEMA` renames both), and `eval` drops and rebuilds `genesis_eval`.
   So: one test run and one eval at a time **per worktree**; any number of worktrees in parallel.

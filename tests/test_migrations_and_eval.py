@@ -1,8 +1,10 @@
+import os
+
 from psycopg import sql
 
 from genesis import db, demo, evaluate
 
-SCRATCH = "genesis_test_migrations"
+SCRATCH = os.environ.get("GENESIS_TEST_SCHEMA", "genesis_test") + "_migrations"
 
 
 def test_migration_down_then_up_round_trips():

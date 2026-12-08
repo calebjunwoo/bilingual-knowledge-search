@@ -13,6 +13,8 @@
 set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# Resolve the worktree from this script's location, not the caller's directory.
+cd "$here/.."
 # shellcheck source=wt-env.sh
 source "$here/wt-env.sh"
 cd "$GENESIS_WORKTREE_ROOT"
@@ -34,7 +36,7 @@ create() {
     createdb "$db"
     echo "created database $db"
   fi
-  psql -d "$db" -qc "CREATE EXTENSION IF NOT EXISTS vector SCHEMA public" >/dev/null
+  PGOPTIONS="-c client_min_messages=warning" psql -d "$db" -qc "CREATE EXTENSION IF NOT EXISTS vector SCHEMA public" >/dev/null
 }
 
 cmd="${1:-env}"

@@ -94,11 +94,11 @@ def main(argv: list[str] | None = None) -> int:
     if args.cmd == "eval-gate":
         try:
             failures = eval_gate.run(args.baseline)
-        except DatabaseError as exc:
-            print(f"evaluation gate could not run: database error ({type(exc).__name__})", file=sys.stderr)
-            return 2
-        except (ValueError, OSError, KeyError, TypeError) as exc:
-            print(f"evaluation gate could not run: {exc}", file=sys.stderr)
+        except (DatabaseError, ValueError, OSError, KeyError, TypeError) as exc:
+            detail = f"database error ({type(exc).__name__})" if isinstance(exc, DatabaseError) else str(exc)
+            print(f"evaluation gate could not run: {detail}", file=sys.stderr)
+            for note in getattr(exc, "__notes__", ()):
+                print(note, file=sys.stderr)
             return 2
         if failures:
             for failure in failures:

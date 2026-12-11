@@ -326,7 +326,7 @@ def _(c: Ctx):
 
 # ------------------------------------------------------------- runner
 
-def run(conn: psycopg.Connection) -> dict:
+def run(conn: psycopg.Connection, *, raise_operational_errors: bool = False) -> dict:
     results = []
     for s in SCENARIOS:
         db.truncate_all(conn)
@@ -335,6 +335,8 @@ def run(conn: psycopg.Connection) -> dict:
             ok, err = True, None
         except Exception as exc:  # a failed check or an unexpected error both fail the case
             conn.rollback()
+            if raise_operational_errors and isinstance(exc, psycopg.OperationalError):
+                raise
             ok, err = False, f"{type(exc).__name__}: {exc}"
             if not isinstance(exc, AssertionError):
                 err += "\n" + traceback.format_exc(limit=3)

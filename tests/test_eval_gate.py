@@ -147,10 +147,10 @@ def test_gate_runs_only_lexical_and_memory_in_its_own_schema(monkeypatch, lexica
     migrate.assert_called_once_with(evaluate_conn)
     seed.assert_called_once_with(evaluate_conn)
     retrieval.assert_called_once_with(evaluate_conn, record=False)
-    scenarios.assert_called_once_with(evaluate_conn)
+    scenarios.assert_called_once_with(evaluate_conn, raise_operational_errors=True)
 
 
-def test_cleanup_failure_preserves_the_evaluation_error(monkeypatch):
+def test_cleanup_failure_preserves_the_evaluation_error(monkeypatch, capsys):
     monkeypatch.setenv("GENESIS_DATABASE_URL", "dbname=genesis_wt_dry_run")
     conn = MagicMock()
     conn.__enter__.return_value = conn
@@ -164,3 +164,20 @@ def test_cleanup_failure_preserves_the_evaluation_error(monkeypatch):
 
     assert raised.value is error
     assert "Could not remove scratch schema" in raised.value.__notes__[0]
+    assert main(["eval-gate"]) == 2
+    stderr = capsys.readouterr().err
+    assert "evaluation gate could not run: evaluation failed" in stderr
+    assert "Could not remove scratch schema genesis_eval_gate_" in stderr
+
+
+def test_memory_gate_propagates_operational_errors_but_reports_still_record_them(monkeypatch):
+    scenario = memory_eval.Scenario("unit", "operational", "wrong_saved", "unit test",
+                                    Mock(side_effect=psycopg.errors.QueryCanceled("synthetic interruption")))
+    monkeypatch.setattr(memory_eval, "SCENARIOS", [scenario])
+    monkeypatch.setattr(db, "truncate_all", Mock())
+    monkeypatch.setattr(memory_eval, "Ctx", Mock())
+    conn = MagicMock()
+
+    assert memory_eval.run(conn)["violations"]["wrong_saved"] == 1
+    with pytest.raises(psycopg.errors.QueryCanceled):
+        memory_eval.run(conn, raise_operational_errors=True)

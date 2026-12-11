@@ -123,7 +123,7 @@ def run(path: Path) -> list[str]:
             db.migrate(conn)
             demo.seed(conn)
             retrieval = evaluate.run(conn, record=False)
-            memory = memory_eval.run(conn)
+            memory = memory_eval.run(conn, raise_operational_errors=True)
         except BaseException as evaluation_error:
             try:
                 _drop_schema(conn, schema)

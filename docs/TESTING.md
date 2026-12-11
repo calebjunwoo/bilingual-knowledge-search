@@ -82,7 +82,7 @@ Retrieval must have zero cross-workspace leaks. All registered memory scenarios
 must run and pass (currently 25), and all six violation counters must be zero.
 The gate uses local fixtures and PostgreSQL and leaves the committed reports untouched.
 
-The command exits with status 1 for regressions and status 2 for invalid gate inputs.
+The command exits with status 1 for regressions and status 2 for invalid inputs or database errors.
 To reproduce a score failure, copy the baseline JSON, set
 `strategies.lexical.by_split.tune.recall_at_5` to `1.0`, and run the same command
 with `--baseline <path-to-copy>`.

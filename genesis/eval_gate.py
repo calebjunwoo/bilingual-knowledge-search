@@ -5,6 +5,7 @@ import json
 from uuid import uuid4
 from pathlib import Path
 
+from psycopg import Error as DatabaseError
 from psycopg import sql
 
 from . import db, demo, evaluate, memory_eval
@@ -105,6 +106,12 @@ def memory_failures(report):
     return failures
 
 
+def _drop_schema(conn, schema):
+    conn.rollback()
+    conn.execute(sql.SQL("DROP SCHEMA {} CASCADE").format(sql.Identifier(schema)))
+    conn.commit()
+
+
 def run(path: Path) -> list[str]:
     if db.targets_shared_db(allow_override=False):
         raise ValueError(f"refusing to run 'eval-gate' without an explicit test database distinct "
@@ -117,8 +124,13 @@ def run(path: Path) -> list[str]:
             demo.seed(conn)
             retrieval = evaluate.run(conn, record=False)
             memory = memory_eval.run(conn)
-        finally:
-            conn.rollback()
-            conn.execute(sql.SQL("DROP SCHEMA {} CASCADE").format(sql.Identifier(schema)))
-            conn.commit()
+        except BaseException as evaluation_error:
+            try:
+                _drop_schema(conn, schema)
+            except DatabaseError as cleanup_error:
+                evaluation_error.add_note(f"Could not remove scratch schema {schema}: "
+                                          f"{type(cleanup_error).__name__}")
+            raise
+        else:
+            _drop_schema(conn, schema)
     return retrieval_failures(retrieval, baseline) + memory_failures(memory)

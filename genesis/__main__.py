@@ -10,6 +10,7 @@ import json
 import sys
 from pathlib import Path
 
+from psycopg import Error as DatabaseError
 from psycopg import sql
 
 from . import acl, answer, answer_eval, memory_eval, db, deletion, demo, embeddings, evaluate, importer, search
@@ -93,6 +94,9 @@ def main(argv: list[str] | None = None) -> int:
     if args.cmd == "eval-gate":
         try:
             failures = eval_gate.run(args.baseline)
+        except DatabaseError as exc:
+            print(f"evaluation gate could not run: database error ({type(exc).__name__})", file=sys.stderr)
+            return 2
         except (ValueError, OSError, KeyError, TypeError) as exc:
             print(f"evaluation gate could not run: {exc}", file=sys.stderr)
             return 2

@@ -2,6 +2,7 @@
 import json
 from unittest.mock import MagicMock, Mock
 
+import psycopg
 import pytest
 
 from genesis import db, eval_gate, memory_eval
@@ -91,6 +92,15 @@ def test_eval_gate_returns_result_status(monkeypatch, capsys, failures, code):
         assert "evaluation gate passed" in captured.out
 
 
+def test_eval_gate_reports_database_error_separately(monkeypatch, capsys):
+    monkeypatch.setenv("GENESIS_DATABASE_URL", "dbname=genesis_wt_dry_run")
+    monkeypatch.setattr(eval_gate, "run", Mock(side_effect=psycopg.OperationalError("private diagnostic")))
+
+    assert main(["eval-gate"]) == 2
+    captured = capsys.readouterr()
+    assert captured.err == "evaluation gate could not run: database error (OperationalError)\n"
+
+
 def test_memory_gate_requires_success_and_zero_violations(memory):
     assert eval_gate.memory_failures(memory) == []
     case = memory["cases"][0]
@@ -138,3 +148,19 @@ def test_gate_runs_only_lexical_and_memory_in_its_own_schema(monkeypatch, lexica
     seed.assert_called_once_with(evaluate_conn)
     retrieval.assert_called_once_with(evaluate_conn, record=False)
     scenarios.assert_called_once_with(evaluate_conn)
+
+
+def test_cleanup_failure_preserves_the_evaluation_error(monkeypatch):
+    monkeypatch.setenv("GENESIS_DATABASE_URL", "dbname=genesis_wt_dry_run")
+    conn = MagicMock()
+    conn.__enter__.return_value = conn
+    conn.rollback.side_effect = psycopg.OperationalError("connection closed")
+    error = ValueError("evaluation failed")
+    monkeypatch.setattr(db, "connect", Mock(return_value=conn))
+    monkeypatch.setattr(db, "migrate", Mock(side_effect=error))
+
+    with pytest.raises(ValueError, match="evaluation failed") as raised:
+        eval_gate.run(eval_gate.BASELINE)
+
+    assert raised.value is error
+    assert "Could not remove scratch schema" in raised.value.__notes__[0]

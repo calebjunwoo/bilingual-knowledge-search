@@ -13,6 +13,7 @@ from pathlib import Path
 from psycopg import sql
 
 from . import acl, answer, answer_eval, memory_eval, db, deletion, demo, embeddings, evaluate, importer, search
+from . import eval_gate
 
 REPO = Path(__file__).resolve().parent.parent
 
@@ -79,10 +80,28 @@ def main(argv: list[str] | None = None) -> int:
     e.add_argument("--lexical-only", action="store_true")
     e.add_argument("--out", type=Path, default=REPO / "reports")
 
+    gate = sub.add_parser("eval-gate", help="check lexical retrieval and memory regressions without a model")
+    gate.add_argument("--baseline", type=Path, default=eval_gate.BASELINE,
+                      help="retrieval comparison JSON (default: committed report)")
+
     args = ap.parse_args(argv)
 
     if args.cmd == "download-model":
         print(embeddings.download_model())
+        return 0
+
+    if args.cmd == "eval-gate":
+        try:
+            failures = eval_gate.run(args.baseline)
+        except (ValueError, OSError, KeyError, TypeError) as exc:
+            print(f"evaluation gate could not run: {exc}", file=sys.stderr)
+            return 2
+        if failures:
+            for failure in failures:
+                print(f"evaluation gate failed: {failure}", file=sys.stderr)
+            return 1
+        print("evaluation gate passed: lexical tune and holdout, zero leakage, "
+              f"{len(memory_eval.SCENARIOS)} memory scenarios, zero violations")
         return 0
 
     destructive = args.cmd == "eval" or (args.cmd == "migrate" and args.down)

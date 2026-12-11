@@ -12,12 +12,12 @@ jobs:
         image: pgvector/pgvector:pg17
         env:
           POSTGRES_HOST_AUTH_METHOD: trust
-          POSTGRES_DB: genesis_engine
+          POSTGRES_DB: genesis_ci
         ports: ["5432:5432"]
         options: >-
           --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
     env:
-      GENESIS_DATABASE_URL: postgresql://postgres@localhost:5432/genesis_engine
+      GENESIS_DATABASE_URL: postgresql://postgres@localhost:5432/genesis_ci
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -35,3 +35,5 @@ jobs:
           python -m genesis migrate
       - name: Tests
         run: pytest -v -m "not model"
+      - name: Model-free evaluation regression gate
+        run: python -m genesis eval-gate

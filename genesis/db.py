@@ -23,9 +23,12 @@ def database_url() -> str:
 SHARED_DB = "genesis_engine"
 
 
-def targets_shared_db(url: str | None = None) -> bool:
+def targets_shared_db(url: str | None = None, *, allow_override: bool = True) -> bool:
     """True when the connection would land in the shared database and that is not allowed."""
     dbname = conninfo_to_dict(url or database_url()).get("dbname")
+    if not allow_override:
+        # Require an explicit database so libpq cannot fall back to the shared one.
+        return not dbname or dbname == SHARED_DB
     allowed = os.environ.get("CI") == "true" or os.environ.get("GENESIS_ALLOW_SHARED_DB") == "1"
     return dbname == SHARED_DB and not allowed
 
@@ -37,15 +40,20 @@ def schema_name() -> str:
     return schema
 
 
-def connect(schema: str | None = None, url: str | None = None) -> psycopg.Connection:
-    """Open a connection whose search_path is `<schema>, public` (public holds pgvector)."""
+def connect(schema: str | None = None, url: str | None = None, *, fresh_schema: bool = False) -> psycopg.Connection:
+    """Set the search path to `<schema>, public`. A fresh schema must not exist yet."""
     schema = schema or schema_name()
     if not _SCHEMA_RE.match(schema):
         raise ValueError(f"invalid schema name: {schema!r}")
     conn = psycopg.connect(url or database_url(), row_factory=dict_row, autocommit=False)
-    conn.execute(sql.SQL("CREATE SCHEMA IF NOT EXISTS {}").format(sql.Identifier(schema)))
-    conn.execute(sql.SQL("SET search_path TO {}, public").format(sql.Identifier(schema)))
-    conn.commit()
+    create = "CREATE SCHEMA {}" if fresh_schema else "CREATE SCHEMA IF NOT EXISTS {}"
+    try:
+        conn.execute(sql.SQL(create).format(sql.Identifier(schema)))
+        conn.execute(sql.SQL("SET search_path TO {}, public").format(sql.Identifier(schema)))
+        conn.commit()
+    except Exception:
+        conn.close()
+        raise
     return conn
 
 

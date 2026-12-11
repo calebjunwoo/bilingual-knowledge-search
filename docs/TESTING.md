@@ -16,8 +16,8 @@ scripts/wt-db.sh drop               # remove this worktree's DB
 
 | where | database | schemas |
 |---|---|---|
-| each git worktree (local) | `genesis_wt_<dir>_<6-char hash of the path>` | `genesis` (CLI), `genesis_test`, `genesis_test_migrations`, `genesis_eval`, `genesis_verify` (temporary) |
-| CI | throwaway `genesis_engine` in a `pgvector/pgvector:pg17` service container | same names |
+| each git worktree (local) | `genesis_wt_<dir>_<6-char hash of the path>` | `genesis` (CLI), `genesis_test`, `genesis_test_migrations`, `genesis_eval`, `genesis_eval_gate_<run-id>`, `genesis_verify` (temporary) |
+| CI | throwaway `genesis_ci` in a `pgvector/pgvector:pg17` service container | same names |
 | shared local database `genesis_engine` | never used by tests | — |
 
 * `scripts/wt-env.sh` derives the database name from the worktree path, so two worktrees
@@ -27,6 +27,8 @@ scripts/wt-db.sh drop               # remove this worktree's DB
   `genesis_engine`, unless `CI=true` (GitHub Actions) or `GENESIS_ALLOW_SHARED_DB=1`.
   The destructive CLI commands `eval` and `migrate --down` refuse it the same way
   (`genesis.db.targets_shared_db`, tested in `tests/test_guards.py`).
+  `eval-gate` requires an explicit database name distinct from `genesis_engine` even
+  when either override is set.
 * Inside one database, tests drop and rebuild `genesis_test` and `genesis_test_migrations`
   (`GENESIS_TEST_SCHEMA` renames both), and `eval` drops and rebuilds `genesis_eval`.
   So: one test run and one eval at a time **per worktree**; any number of worktrees in parallel.
@@ -43,6 +45,7 @@ scripts/wt-db.sh drop               # remove this worktree's DB
 | `tests/test_answer.py` | 4 abstain reasons, verifier checks, injection handling, logs without text; 1 real-model test |
 | `tests/test_memory.py` | 25 memory scenarios + "0 violations" |
 | `tests/test_migrations_and_eval.py` | migration round trip, lexical eval floor, log hashing |
+| `tests/test_eval_gate.py` | lexical tolerance, coverage, leakage, memory failures, malformed baseline, CLI status and database guard |
 
 Real-model tests (`@pytest.mark.model`) need the downloaded model
 (`python -m genesis download-model`, ≈1.1 GB, one time) and are skipped when it is missing.
@@ -62,8 +65,32 @@ CI deselects them.
 * Tune only on `tune`; report `holdout`. Commit `reports/` only when metrics change and say why.
 * Latency numbers vary run to run; they are not a regression signal at this corpus size.
 
+### Model-free regression gate
+
+With the worktree test database provisioned and pgvector enabled, run:
+
+```bash
+source scripts/wt-env.sh
+"$GENESIS_PYTHON" -m genesis eval-gate
+```
+
+The gate creates a unique schema in that database for each run and drops it when
+finished. Concurrent runs use separate schemas. It reads `reports/retrieval-comparison.json` and checks Recall@5, MRR@10,
+NDCG@10 and abstain accuracy on both `tune` and `holdout`. The split query counts
+must match the baseline and each score must be at least its baseline minus 0.01.
+Retrieval must have zero cross-workspace leaks. All registered memory scenarios
+must run and pass (currently 25), and all six violation counters must be zero.
+The gate uses local fixtures and PostgreSQL and leaves the committed reports untouched.
+
+The command exits with status 1 for regressions and status 2 for invalid gate inputs.
+To reproduce a score failure, copy the baseline JSON, set
+`strategies.lexical.by_split.tune.recall_at_5` to `1.0`, and run the same command
+with `--baseline <path-to-copy>`.
+
 ## CI
 
 `.github/workflows/ci.yml`: PostgreSQL 17 + pgvector service, Python 3.13, installs only
 `psycopg` and `pytest`, creates the `vector` extension, runs `migrate`, `migrate --down`,
-`migrate`, then `pytest -v -m "not model"`.
+`migrate`, `pytest -v -m "not model"`, then `python -m genesis eval-gate`.
+Hosted verification of T02 is pending a passing run on `master` and a failing
+run with a deliberate regression.

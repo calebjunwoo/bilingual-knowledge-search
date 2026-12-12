@@ -14,7 +14,31 @@ The sample corpus is 25 invented Markdown notes: the marketing files of a fictio
 - Deletes in two phases, removing embeddings, retrieval snapshots and answer citations along with the document.
 - Logs searches and answers as ids, ranks and scores, never as text.
 
-## Results at a glance
+## Run it
+
+Requirements include Python 3.12+ and PostgreSQL with pgvector. The worktree scripts provision a separate test database for each checkout.
+
+```bash
+python -m venv .venv
+.venv/bin/pip install -r requirements.txt
+source scripts/wt-env.sh
+scripts/wt-db.sh migrate
+"$GENESIS_PYTHON" -m genesis seed-demo
+"$GENESIS_PYTHON" -m genesis search --as alice --workspace alice-personal --strategy lexical "커피 내릴 때 물 온도"
+"$GENESIS_PYTHON" -m genesis answer --as alice --workspace alice-personal --strategy lexical "커피 내릴 때 물 온도는?"
+```
+
+For vector and hybrid retrieval, download the local model with `"$GENESIS_PYTHON" -m genesis download-model`.
+
+## Design choices
+
+- **Python 3.15.2 (system Homebrew), project venv only.** Every needed library installs from binary wheels on 3.15: torch 2.15.0 (cp315), sentence-transformers 6.3.0, transformers 5.24.0, tokenizers and psycopg. The package requires Python 3.12 or newer. CI runs Python 3.13.
+- **`intfloat/multilingual-e5-base` for embeddings.** A Korean and English model that runs locally and is small enough for a laptop. On the held-out queries it matches the larger `bge-m3` (0.943 Recall@5 either way) and is much smaller to download. The full comparison is in [reports/retrieval-comparison.md](reports/retrieval-comparison.md).
+- **Three retrieval strategies behind one interface**, so full-text, vector and hybrid can be compared on the same queries rather than argued about.
+- **Answers are extractive and cited**, with a verifier and an abstain gate, so a claim can always be traced to a span in a document.
+- **Memory is approval-based**: nothing is remembered until a person commits it.
+
+## Verification
 
 Retrieval and answer numbers come from the holdout half of 50 labeled queries, which was not used for tuning.
 
@@ -26,140 +50,44 @@ Retrieval and answer numbers come from the holdout half of 50 labeled queries, w
 | Memory | 25 of 25 scenarios pass, with zero wrong saves, stale reuse, leftovers after deletion or cross-workspace leaks |
 | Isolation | 0 results leaked across workspaces in any strategy |
 
-Full reports: [retrieval](reports/retrieval-comparison.md), [answers](reports/answer-eval.md), [memory](reports/memory-eval.md). Architecture, data model and threat model: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Current status and next tasks: [docs/STATUS.md](docs/STATUS.md), [docs/TASKS.md](docs/TASKS.md).
+Detailed retrieval results (holdout, n=24):
 
-## Python and model choice
+| Strategy | Recall@5 | Recall@10 | MRR |
+|---|---|---|---|
+| full-text | 0.761 | 0.796 | 0.708 |
+| vector | 0.943 | 0.970 | 0.898 |
+| hybrid | 0.943 | 0.970 | 0.910 |
 
-- **Python 3.15.2 (system Homebrew), project venv only.** Every needed library installs from binary wheels on 3.15: torch 2.15.0 (cp315), sentence-transformers 6.3.0, transformers 5.24.0, tokenizers and safetensors (abi3). Python 3.13 was therefore **not** installed, and the system default Python was not changed.
-- **Embedding model: `intfloat/multilingual-e5-base`**, a 768-dimension multilingual model. Only the safetensors weights, the tokenizer and the configs are downloaded from the official Hugging Face repository (about 1.1 GB) into `.models/`, which is gitignored.
-  - The first candidate, bge-m3, is about 2.3 GB, over this project's 1–2 GB budget.
-  - The vector dimension is fixed by `vector(768)` in `0002_chunk_embeddings`. Each row records `model_id` and `model_version` (the Hugging Face revision).
-- Tests use a deterministic `HashEmbedder` for the SQL, ACL and deletion paths, so they need no model. One test uses the real model and is skipped when the model is not downloaded.
+What the numbers show:
 
-## Run it
+- Vector and hybrid retrieval tie on recall; hybrid ranks slightly better (MRR 0.910 vs 0.898). Full-text search cannot cross languages at all: cross-lingual Recall@5 is 0.0, against 0.8 for vector or hybrid.
+- The abstain gate is worth its false abstains: abstain accuracy goes from 0.333 to 1.000 and citation precision from 0.727 to 0.917, at the cost of refusing 18.2% of answerable questions.
 
-```bash
-cd genesis-engine
-```
-
-```bash
-python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
-```
+Full reports: [retrieval](reports/retrieval-comparison.md), [answers](reports/answer-eval.md), [memory](reports/memory-eval.md). Architecture, data model and threat model: [architecture and threat model](docs/ARCHITECTURE.md).
 
 ```bash
-.venv/bin/python -m genesis download-model
-```
-
-The download is a one-time ~1.1 GB from Hugging Face. After that, everything runs offline.
-
-```bash
-cp .env.example .env && set -a && source .env && set +a
-```
-
-This step is optional. The defaults already point at `dbname=genesis_engine`, schema `genesis`.
-
-Run the tests in this checkout's own database. Each git worktree gets a separate `genesis_wt_*` database, and the tests refuse to run in the shared `genesis_engine` database:
-
-```bash
+source scripts/wt-env.sh
 scripts/wt-db.sh verify
+"$GENESIS_PYTHON" -m genesis eval-gate
 ```
 
-This creates the worktree database if needed, checks the migrations up, down and up, and runs the full suite. `scripts/wt-db.sh test <pytest args>` runs pytest only. Details: [docs/TESTING.md](docs/TESTING.md).
+The CI gate runs without an embedding model. For the full evaluation, install the local model and run `"$GENESIS_PYTHON" -m genesis eval`. See [Testing](docs/TESTING.md) for database isolation and the regression criteria.
 
-Run the evaluation. It rebuilds schema `genesis_eval` in the worktree database, seeds and embeds the fixtures, tunes on the tune split, and writes the retrieval, answer and memory reports to `reports/`:
+## Scope
 
-```bash
-source scripts/wt-env.sh && "$GENESIS_PYTHON" -m genesis eval
-```
-
-To try the CLI by hand, point the shell at the worktree database (`source scripts/wt-env.sh`), then create the schema and the demo world. That gives alice (owner of both workspaces), bob (business viewer) and carol (no access):
-
-```bash
-.venv/bin/python -m genesis seed-demo
-```
-
-```bash
-.venv/bin/python -m genesis search --as alice --workspace alice-personal "커피 내릴 때 물 온도"
-```
-
-`hybrid` is the default strategy. Add `--strategy lexical` or `--strategy vector` to compare, and `--min-similarity 0.77` to abstain on weak matches.
-
-```bash
-.venv/bin/python -m genesis answer --as alice --workspace alice-personal "커피 내릴 때 물 온도는?"
-```
-
-This prints claims with their cited spans, or an abstain reason. Add `--json` for the full result.
-
-```bash
-.venv/bin/python -m genesis search --as bob --workspace alice-personal "러닝"
-```
-
-This prints `status=forbidden`.
-
-```bash
-.venv/bin/python -m genesis import --as alice --workspace alice-personal path/to/note.md
-```
-
-New chunks are embedded automatically; add `--no-embed` to skip that.
-
-```bash
-.venv/bin/python -m genesis delete --as alice <document_id>
-```
-
-```bash
-.venv/bin/python -m genesis process-deletions
-```
-
-`import` reads only the paths you give it: `.md`, `.markdown` or `.txt`, at most 2 MB, no symlinks. A file that looks like it contains a secret or a Korean resident registration number is rejected and nothing is stored. A path imported this way gets a `file://` absolute-path URI, so it is a different source from the `fixture://` copy created by `seed-demo`.
-
-## Results: lexical vs vector vs hybrid
-
-Recall is judged per document. The only tuned knob is `min_similarity`, the cosine similarity below which vector candidates are dropped. It was chosen on the **tune** split from a grid of 0.70–0.90 plus "none", and came out at **0.77** for both vector and hybrid. The table below reports the **holdout** split. Full tables are in [reports/retrieval-comparison.md](reports/retrieval-comparison.md).
-
-| strategy (holdout, n = 25) | Recall@5 | MRR@10 | NDCG@10 | abstain acc. | cross-lingual Recall@5 (all 10) |
-|---|---|---|---|---|---|
-| lexical_pg_fts_v1 | 0.761 | 0.750 | 0.748 | 1.000 | 0.000 |
-| vector_cosine_v1 (e5-base) | **0.943** | **0.827** | **0.865** | 0.333 | 0.800 |
-| hybrid_rrf_v1 (k = 60) | **0.943** | 0.816 | 0.862 | 0.333 | 0.800 |
-
-- Across all three strategies there were **0** cross-workspace leaked results.
-- Search latency (p50 / p95) was 0.3 / 0.4 ms for lexical, 33 / 38 ms for vector and 32 / 36 ms for hybrid. The vector numbers are dominated by embedding the query on the CPU.
-
-What this shows:
-1. **Vector search closes the language gap.** Cross-lingual Recall@5 goes from 0.0 to 0.8. The two remaining misses are `c07` ("장애 원인 분석" against the English postmortem) and `c08` ("newsletter frequency" against Korean meeting notes).
-2. **Hybrid search adds nothing measurable on this corpus.** Its recall equals vector-only and its MRR is slightly lower. With 25 short documents, vector search alone already finds almost everything. RRF should be re-checked on a larger, less self-similar corpus before it is made the default for quality reasons. For now it is the CLI default because it keeps exact-term matches, and it costs no extra latency beyond the query embedding.
-3. **Abstaining is the weak point.** With the tuned threshold, vector and hybrid still return results for 2 of the 3 no-evidence questions on holdout ("제주 여행 일정" in the business workspace, and "quantum computing roadmap"). The threshold was tuned on only **one** no-evidence query in the tune split, so 0.77 is fragile. Raising it to 0.80 starts dropping correct answers. A cosine cutoff is not a reliable abstain signal, which is why the answer step has its own gate (see Results at a glance).
-
-## Known limitations
-
-1. **No authentication.** `--as <handle>` is trusted. ACL is enforced per call in SQL, but nothing proves who the caller is. Tests connect as a PostgreSQL superuser, so row-level security would be bypassed and is not used yet.
-2. **The evaluation set is small and biased.** The fixtures and the 50 queries were written by the same author at the same time. The split is fixed and stratified by category, but the holdout set is still just 25 queries over the same 25 documents. Treat the numbers as a regression floor and a direction, not a quality claim.
-3. **Relevance is judged per document, not per chunk.** Chunk ids change on every import, so `expected_chunk_ids` from the plan are not used yet.
-4. **Korean lexical handling is approximate.** Character bigrams with no morphological analysis match more than they should.
-5. **The abstain gate is tuned on few examples.** It reaches 1.000 abstain accuracy on holdout, but its thresholds come from the 25-query tune split, and false abstains rise to 0.182.
-6. **Temporal questions are not date-aware.** `effective_at` is stored but not used in ranking.
-7. **The embedding dimension is fixed at 768.** Switching to a model with another dimension, such as bge-m3 at 1024, needs a new migration and a re-embed. Embedding is synchronous and runs on the CPU; large imports will be slow.
-8. **The HNSW index and ACL filters interact.** The vector query relies on `hnsw.iterative_scan = relaxed_order` so filtered results don't come back short. At this size PostgreSQL may not use the index at all. Recall versus an exact scan has not been measured at scale.
-9. **Deletion covers** chunks, versions, the full-text index, embeddings and retrieval snapshot rows. There are no caches or backups yet. `retrieval_runs.result_chunk_ids` keeps the ids (not text) of deleted chunks.
-10. **Secret scanning is heuristic.** It uses regex patterns. Only Markdown and text files are supported; PDF parsing is not implemented.
-
-## Next steps
-
-The prioritized task list, with prerequisites and done criteria, is in [docs/TASKS.md](docs/TASKS.md). Next up: a memory CLI, evaluation regression checks in CI, and Markdown export.
-
-## Working on this repository
-
-Agents and contributors start at [docs/HANDOFF.md](docs/HANDOFF.md). The rules shared by Codex, Orca, Claude Code and Gemini are in [AGENTS.md](AGENTS.md); `CLAUDE.md` and `GEMINI.md` import it.
+The corpus is invented and the evaluation set is small (50 labeled queries, 25 memory scenarios), so the numbers compare strategies on this corpus rather than estimate quality at scale. The answerer is extractive, not generative. There is no authentication yet — the caller supplies the `--as` principal — so this is a single-machine tool, not a multi-user service. The secret check on import is a few regular expressions, not a scanner. OCR, PDFs, file watching and a chat UI are out of scope.
 
 ## Layout
 
-```
-genesis/         acl, importer, textproc, embeddings, search, answer, memory, deletion, evaluations, demo, CLI (__main__)
-migrations/      0001_init to 0004_memory (.up/.down.sql)
-fixtures/        personal/ (12) and business/ (13) invented Markdown notes
-eval/            queries.v1.jsonl (50 labeled queries, `split` = tune | holdout)
-reports/         retrieval, answer and memory evaluation reports
-tests/           94 pytest tests, 2 of which need the downloaded model (per-worktree database)
-scripts/         wt-env.sh / wt-db.sh: per-worktree database, model cache and python
-docs/            PRD, ARCHITECTURE, ROADMAP, STATUS, TASKS, DECISIONS, TESTING, SECURITY, HANDOFF
-```
+- `genesis/` — the package: import, chunking, embeddings, retrieval, answers, memory and CLI
+- `migrations/` — schema, applied in order
+- `fixtures/` — the sample corpus and memory scenarios
+- `eval/` — the labeled queries
+- `reports/` — generated results
+- `tests/` — test suite
+- `scripts/` — per-worktree database setup and verification
+- `docs/` — [architecture](docs/ARCHITECTURE.md), [handoff](docs/HANDOFF.md) and [task list](docs/TASKS.md)
+
+## Licence
+
+MIT. See [LICENSE](LICENSE).

@@ -39,10 +39,6 @@ Full reports: [retrieval](reports/retrieval-comparison.md), [answers](reports/an
 ## Run it
 
 ```bash
-cd genesis-engine
-```
-
-```bash
 python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
 ```
 

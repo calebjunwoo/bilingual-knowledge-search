@@ -81,6 +81,8 @@ must match the baseline and each score must be at least its baseline minus 0.01.
 Retrieval must have zero cross-workspace leaks. All registered memory scenarios
 must run and pass (currently 25), and all six violation counters must be zero.
 The gate uses local fixtures and PostgreSQL and leaves the committed reports untouched.
+The existing lexical search can reorder tied chunks because it uses generated IDs.
+Ten local gate runs passed against the current fixtures.
 
 The command exits with status 1 for regressions and status 2 for invalid inputs or database errors.
 To reproduce a score failure, copy the baseline JSON, set

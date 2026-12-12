@@ -25,7 +25,7 @@ Every task also has the general done rules in [AGENTS.md](../AGENTS.md) §6.
   `memory_eval` — and fails when a metric drops below the committed value
   (exact for memory violations = 0, tolerance 0.01 for lexical metrics).
 - **Done when:** CI fails on a deliberately broken branch and passes on `master`; documented in TESTING.md.
-- **Status:** gate implemented and documented in [TESTING.md](TESTING.md). Hosted pass and deliberate failure are pending.
+- **Status:** implemented and independently reviewed on `feat/T02-eval-regression`. Local PostgreSQL 18 checks passed on `c4bd912`; injected regressions failed with exit 1. Hosted PostgreSQL 17 pass and deliberate failure are pending.
 - **Automatable:** yes.
 
 ### T03 — Markdown export (P1, M7)

@@ -107,9 +107,13 @@ def memory_failures(report):
 
 
 def _drop_schema(conn, schema):
-    conn.rollback()
-    conn.execute(sql.SQL("DROP SCHEMA {} CASCADE").format(sql.Identifier(schema)))
-    conn.commit()
+    try:
+        conn.rollback()
+        conn.execute(sql.SQL("DROP SCHEMA {} CASCADE").format(sql.Identifier(schema)))
+        conn.commit()
+    except DatabaseError as exc:
+        exc.add_note(f"Could not remove scratch schema {schema}: {type(exc).__name__}")
+        raise
 
 
 def run(path: Path) -> list[str]:
@@ -128,8 +132,7 @@ def run(path: Path) -> list[str]:
             try:
                 _drop_schema(conn, schema)
             except DatabaseError as cleanup_error:
-                evaluation_error.add_note(f"Could not remove scratch schema {schema}: "
-                                          f"{type(cleanup_error).__name__}")
+                evaluation_error.add_note(cleanup_error.__notes__[-1])
             raise
         else:
             _drop_schema(conn, schema)

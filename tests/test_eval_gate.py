@@ -181,3 +181,37 @@ def test_memory_gate_propagates_operational_errors_but_reports_still_record_them
     assert memory_eval.run(conn)["violations"]["wrong_saved"] == 1
     with pytest.raises(psycopg.errors.QueryCanceled):
         memory_eval.run(conn, raise_operational_errors=True)
+
+
+def test_gate_reports_operational_deletion_failure(conn, monkeypatch, capsys):
+    execute = psycopg.Connection.execute
+
+    def cancel_purge(connection, query, *args, **kwargs):
+        if isinstance(query, str) and query.startswith("DELETE FROM chunk_embeddings WHERE chunk_id IN"):
+            raise psycopg.errors.QueryCanceled("synthetic interruption during purge")
+        return execute(connection, query, *args, **kwargs)
+
+    monkeypatch.setattr(psycopg.Connection, "execute", cancel_purge)
+    assert main(["eval-gate"]) == 2
+    diagnostic = capsys.readouterr().err
+    assert diagnostic == "evaluation gate could not run: database error (QueryCanceled)\n"
+    schema = "genesis_eval_gate_%"
+    assert not conn.execute("SELECT nspname FROM pg_namespace WHERE nspname LIKE %s", (schema,)).fetchall()
+
+
+def test_cleanup_only_failure_names_scratch_schema(monkeypatch, capsys, lexical, memory):
+    monkeypatch.setenv("GENESIS_DATABASE_URL", "dbname=genesis_wt_dry_run")
+    conn = MagicMock()
+    conn.__enter__.return_value = conn
+    conn.execute.side_effect = psycopg.OperationalError("private connection details")
+    monkeypatch.setattr(db, "connect", Mock(return_value=conn))
+    monkeypatch.setattr(db, "migrate", Mock())
+    monkeypatch.setattr(eval_gate.demo, "seed", Mock())
+    monkeypatch.setattr(eval_gate.evaluate, "run", Mock(return_value=lexical))
+    monkeypatch.setattr(memory_eval, "run", Mock(return_value=memory))
+
+    assert main(["eval-gate"]) == 2
+    diagnostic = capsys.readouterr().err
+    assert "database error (OperationalError)" in diagnostic
+    assert "Could not remove scratch schema genesis_eval_gate_" in diagnostic
+    assert "private connection details" not in diagnostic

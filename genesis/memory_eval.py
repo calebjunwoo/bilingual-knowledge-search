@@ -49,8 +49,9 @@ def scenario(id, category, metric, description):
 
 
 class Ctx:
-    def __init__(self, conn: psycopg.Connection):
+    def __init__(self, conn: psycopg.Connection, *, raise_operational_errors: bool = False):
         self.conn = conn
+        self.raise_operational_errors = raise_operational_errors
         self.ids = demo.seed(conn)
         self.alice, self.bob, self.carol = self.ids["alice"], self.ids["bob"], self.ids["carol"]
         self.P, self.B = self.ids[demo.PERSONAL_WS], self.ids[demo.BUSINESS_WS]
@@ -192,8 +193,9 @@ def _(c: Ctx):
 def _(c: Ctx):
     doc = c.doc(NEWS_NEW)
     mid, _ = c.approved(c.B, "project_decision", "shipping.partner", "Switch shipping to partner B.", [doc])
-    deletion.request_document_deletion(c.conn, c.alice, doc)
-    deletion.process_deletion_jobs(c.conn)
+    job = deletion.request_document_deletion(c.conn, c.alice, doc)
+    completed = deletion.process_deletion_jobs(c.conn, raise_operational_errors=c.raise_operational_errors)
+    check(any(item["job_id"] == job for item in completed), "document purge did not complete")
     check(c.count("memory_sources", "document_id", doc) == 0, "source link survived")
     check(c.active(c.B) == [], "memory without evidence still served")
     check(c.conn.execute("SELECT status FROM memory_items WHERE id = %s", (mid,)).fetchone()["status"]
@@ -331,7 +333,7 @@ def run(conn: psycopg.Connection, *, raise_operational_errors: bool = False) -> 
     for s in SCENARIOS:
         db.truncate_all(conn)
         try:
-            s.fn(Ctx(conn))
+            s.fn(Ctx(conn, raise_operational_errors=raise_operational_errors))
             ok, err = True, None
         except Exception as exc:  # a failed check or an unexpected error both fail the case
             conn.rollback()

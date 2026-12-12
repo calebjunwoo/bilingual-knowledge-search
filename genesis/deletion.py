@@ -53,8 +53,9 @@ def request_document_deletion(conn: psycopg.Connection, principal: str, document
         raise
 
 
-def process_deletion_jobs(conn: psycopg.Connection, limit: int = 100) -> list[dict]:
-    """Run pending jobs. Each job is its own transaction; failures are recorded."""
+def process_deletion_jobs(conn: psycopg.Connection, limit: int = 100, *,
+                          raise_operational_errors: bool = False) -> list[dict]:
+    """Run pending jobs in separate transactions, optionally propagating infrastructure errors."""
     jobs = conn.execute(
         "SELECT id, resource_id FROM deletion_jobs WHERE status = 'pending'"
         " ORDER BY requested_at LIMIT %s",
@@ -96,6 +97,8 @@ def process_deletion_jobs(conn: psycopg.Connection, limit: int = 100) -> list[di
             done.append({"job_id": str(job["id"]), **detail})
         except Exception as exc:  # record and continue with the next job
             conn.rollback()
+            if raise_operational_errors and isinstance(exc, psycopg.OperationalError):
+                raise
             conn.execute(
                 "UPDATE deletion_jobs SET status = 'failed', detail = %s WHERE id = %s",
                 (Jsonb({"error": str(exc)}), job["id"]),

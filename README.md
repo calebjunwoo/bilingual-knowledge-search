@@ -25,7 +25,7 @@ source scripts/wt-env.sh
 scripts/wt-db.sh migrate
 "$GENESIS_PYTHON" -m genesis seed-demo
 "$GENESIS_PYTHON" -m genesis search --as alice --workspace alice-personal --strategy lexical "커피 내릴 때 물 온도"
-"$GENESIS_PYTHON" -m genesis answer --as alice --workspace alice-personal --strategy lexical "커피 내릴 때 물 온도는?"
+"$GENESIS_PYTHON" -m genesis answer --as alice --workspace alice-personal "커피 내릴 때 물 온도는?"
 ```
 
 For vector and hybrid retrieval, download the local model with `"$GENESIS_PYTHON" -m genesis download-model`.

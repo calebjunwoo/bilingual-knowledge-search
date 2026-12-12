@@ -94,5 +94,10 @@ with `--baseline <path-to-copy>`.
 `.github/workflows/ci.yml`: PostgreSQL 17 + pgvector service, Python 3.13, installs only
 `psycopg` and `pytest`, creates the `vector` extension, runs `migrate`, `migrate --down`,
 `migrate`, `pytest -v -m "not model"`, then `python -m genesis eval-gate`.
-Hosted verification of T02 is pending a passing run on `master` and a failing
-run with a deliberate regression.
+Hosted T02 verification used two draft pull requests without merging either branch.
+The [normal candidate](https://github.com/calebjunwoo/bilingual-knowledge-search/actions/runs/48947746660)
+at `9d54e34` passed tests and the gate on PostgreSQL 17. The
+[negative candidate](https://github.com/calebjunwoo/bilingual-knowledge-search/actions/runs/48947738845)
+at `33d1c52` passed the same 122 tests and changed only the synthetic holdout
+query `t04`. Its gate returned 1 because holdout Recall@5 fell to 0.7159,
+below the 0.7514 minimum. Both runs deselected the two real-model tests.

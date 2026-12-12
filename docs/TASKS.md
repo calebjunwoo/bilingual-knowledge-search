@@ -18,16 +18,6 @@ Every task also has the general done rules in [AGENTS.md](../AGENTS.md) §6.
   a forbidden principal gets a non-zero exit and no row change; README shows a propose → review → recall example.
 - **Automatable:** yes.
 
-### T02 — Evaluation regression in CI (P1, M7)
-- **Why:** reports are committed by hand; a regression could slip in.
-- **Prerequisites:** none.
-- **Scope:** a CI step that runs the parts that need no model — lexical retrieval eval and
-  `memory_eval` — and fails when a metric drops below the committed value
-  (exact for memory violations = 0, tolerance 0.01 for lexical metrics).
-- **Done when:** CI fails on a deliberately broken branch and passes on `master`; documented in TESTING.md.
-- **Status:** implemented and independently reviewed on `feat/T02-eval-regression`. Local PostgreSQL 18 checks passed on `c4bd912`; injected regressions failed with exit 1. Hosted PostgreSQL 17 pass and deliberate failure are pending.
-- **Automatable:** yes.
-
 ### T03 — Markdown export (P1, M7)
 - **Why:** MVP scope; users must be able to take their data out with provenance.
 - **Prerequisites:** none (T01 helpful for exporting memory).
@@ -103,3 +93,4 @@ Every task also has the general done rules in [AGENTS.md](../AGENTS.md) §6.
 |---|---|---|
 | — | M1–M6 engines, CI | see `git log` up to 945975f |
 | A01 | Agent docs, per-worktree DB isolation, shared-DB guard | branch `agentops/setup` |
+| T02 | Model-free lexical and memory regression gate verified in GitHub Actions | `9d54e34`, [passing candidate](https://github.com/calebjunwoo/bilingual-knowledge-search/actions/runs/48947746660), [deliberate failure](https://github.com/calebjunwoo/bilingual-knowledge-search/actions/runs/48947738845) |
